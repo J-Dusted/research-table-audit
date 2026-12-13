@@ -83,7 +83,7 @@ def run(plan, out):
     shutil.copyfile(src, out/'raw.csv')
     with (out/'raw.csv').open(encoding=cfg.get('encoding','utf-8-sig'), newline='') as f:
         header,*rows = csv.reader(f,delimiter=cfg.get('sep',','),strict=True)
-    if not rows or len(set(header))!=len(header) or any(len(r)!=len(header) for r in rows):
+    if not rows or '__record' in header or len(set(header))!=len(header) or any(len(r)!=len(header) for r in rows):
         raise ValueError('empty data, duplicate headers or ragged records')
     target, group = cfg['value'], cfg.get('group')
     key = cfg.get('key',[])

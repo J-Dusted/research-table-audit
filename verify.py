@@ -24,6 +24,32 @@ for g,x in groups.items():
     s=a['groups'][g]
     check(len(x)==s['n'] and math.isclose(math.fsum(x)/len(x),s['mean'],abs_tol=1e-12),g)
 ElementTree.parse(d/'distribution.svg')
+if (d/'manifest.json').exists():
+    manifest=json.loads((d/'manifest.json').read_text(encoding='utf8'))
+    for path,h in manifest['files'].items():
+        check(hashlib.sha256((d/path).read_bytes()).hexdigest()==h,'changed: '+path)
+    with (d/'recount.csv').open(encoding='utf8',newline='') as f:
+        rec={row['group']:row for row in csv.DictReader(f)}
+    check(rec.keys()==groups.keys(),'SQLite group mismatch')
+    for g,s in a['groups'].items():
+        check(int(rec[g]['n'])==s['n'],'SQLite n mismatch')
+        for col in ('mean','min','max'):
+            check(math.isclose(float(rec[g][col]),s[col],abs_tol=1e-10),'SQLite mismatch '+g+' '+col)
+    if manifest['steps'].get('infer')==0:
+        comp=json.loads((d/'comparison.json').read_text(encoding='utf8'))
+        check(comp['case_id']==a['case_id'],'analysis identity')
+        with (d/'membership.csv').open(encoding='utf8',newline='') as f:
+            m=list(csv.DictReader(f))
+        check(len(m)==len(ids) and {int(r['record']) for r in m}==ids,'membership')
+        for g,s in comp['used'].items():
+            check(sum(int(r['used']) for r in m if r['group']==g)==s['n'],'matched n')
+        for pair in comp['pairs']:
+            check(0<=pair['p']<=pair['p_holm']<=1,'p adjustment')
+            if pair['estimate']=='mean difference':
+                diff=comp['used'][pair['comparison']]['mean']-comp['used'][pair['reference']]['mean']
+                check(math.isclose(pair['effect'],diff,abs_tol=1e-10),'effect direction')
+                check(pair['ci'][0]<=pair['effect']<=pair['ci'][1],'CI')
+    print('Checked manifest, SQLite recount and applicable comparison counts.')
 def unique(pairs):
     check(len(dict(pairs))==len(pairs),'duplicate JSON key')
     return dict(pairs)

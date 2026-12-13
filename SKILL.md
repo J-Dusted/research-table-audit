@@ -5,7 +5,7 @@ description: 用于科研表格、数据字典与 SQLite 的多步骤分析。�
 
 # 从记录到结论
 
-在当前环境执行实际任务。先读完整要求，再按数据选择工具。以下脚本是可复用的证据层，最终答案由你依据实际 output_contract 组装。全部脚本为本作品自编，Python 3.9+ 标准库，含 sqlite3，无需联网或安装。路径以脚本所在目录为准。
+在当前环境执行实际任务。先读完整要求，再按数据选择工具。以下脚本生成可复核证据，最终答案由你依据实际 output_contract 组装。核心使用 Python 3.9+ 标准库含 sqlite3。可选推断及其测试使用 Python 3.12、NumPy 2.3.5 和 SciPy 1.16.3。允许安装时用 `python -m pip install numpy==2.3.5 scipy==1.16.3`，已有兼容版本先用并记录版本。路径以脚本所在目录为准。
 
 ## 1. 获取约束并先保存进度
 
@@ -25,7 +25,7 @@ cat /input/case.json /input/task.md
 选择字典支持的指标和分组。把下面示例改写为 /app/work/plan.json，使用实际绝对路径。运行一次产生新目录，重跑改用新目录并只交付最终采用版本。正式文件路径以任务书为准。
 
 ```sh
-python "$S/audit.py" plan.json /app/output/evidence > run.log 2>&1
+python "$S/pipeline.py" plan.json /app/output/evidence > run.log 2>&1
 cat run.log
 ```
 
@@ -42,7 +42,7 @@ B,5
 {"case_id":"example","csv":"demo.csv","group":"batch","value":"length","unit":"mm"}
 ```
 ```sh
-python "$S/audit.py" plan.json evidence
+python "$S/pipeline.py" plan.json evidence
 ```
 
 示例输出节选为 `{"raw_n":4,"eligible_n":3,"groups":{"A":{"n":2,"mean":3}}}`。B 有一条有效观测，样本标准差为 null。对照 evidence/summary.md 与 clean.csv，查看 events.csv 中记录 3 的缺失与排除。
@@ -55,6 +55,20 @@ python "$S/audit.py" plan.json evidence
 - 有 SQLite 时增加 db 和 queries，例如 `{"db":"lab.db","queries":{"mirror":"SELECT batch,length FROM measures","by_batch":"SELECT batch,COUNT(*) AS rows_n,COUNT(length) AS n,AVG(length) AS mean_y FROM measures GROUP BY batch ORDER BY batch"}}`。替换表列，按要求执行实际只读查询，记录语句、参数、输出列、行数和 query_名称.csv。先检查类型、空串及非数值文本，SQLite AVG 会把部分文本当零。核对连接前后唯一键、未匹配、行膨胀与 NULL 分母。
 - mirror 是可选的原始投影复核，别名对齐 CSV，尽量覆盖全部可比字段。按数值列转浮点、其他列去空白，对原始行多重集合双向作差。diff.csv 为各侧多出次数，unmatched 是两侧合计。不同精度先查单位与舍入，再按有依据的容差逐键比对。不能据投影相等推断全表一致。原库聚合和清洗统计分开列示并解释差额。
 - 若输入是 JSON、无表头、工作簿、数据库单源或需要分箱/换算，写短脚本先无损导出带表头 CSV，保留原始快照、源行映射、转换前后对照。多指标分别确定有效分母。字段专属缺失、插补、冲突合并、不同异常规则等用自编代码落实并记录优先级。不要让默认规则覆盖题意。脚本只适合能放入内存的小表。
+
+### 跨步骤检查和可选推断
+
+pipeline.py 先执行 audit.py，再从 clean.csv 建立临时内存表，按 recount.sql 独立复算各组 n、均值和极值。recount.csv 只核对清洗后的队列，不能当作对原库的查询。report.md 汇总描述、对账、推断和待确认项。manifest.json 保存阶段退出码、状态和文件哈希。pending_review 表示仍需检查任务口径。退出码 2 表示部分完成，检查 audit.log、infer.log 和错误文件。验证失败时不要引用未核实数字。保留证据目录原样，最终报告另存。
+
+若问题需要连续结局组间比较，在 plan.json 顶层加入下列 analysis 对象，按真实设计改写，先核实每组样本量。前述单例示例只适合描述。
+
+```json
+{"analysis":{"design":"paired","id":"subject","method":"mean","order":["before","after"],"basis":"同一受试者前后各测一次，分析后减前的差值","alpha":0.05}}
+```
+
+- independent 用于独立单位，id 可选且提供时全局唯一。paired 必须两组，按 id 取交集，每人每组限一次。order 覆盖全部组名，后组减前组。membership.csv 列出实际入组记录，comparison.json 的 used 和 omitted_after_clean 给出分析分母。原分布图基于匹配前队列，另绘匹配后差值或连线图。
+- mean 用 Welch 或配对 t，三组以上另算 Welch ANOVA。报告原单位均值差、逐项双侧 t 区间和 Holm 校正。核实独立性，查看各组或配对差的 Shapiro-Wilk、独立组中位数中心 Levene 及图形，不按 p 值自动切换目标量。threshold 仅用于有外部依据的实际差异阈值。
+- rank 用 Mann–Whitney U 和含半平局的胜出概率，组内重采样 2000 次，默认 seed 为 4201，多组另报 Kruskal–Wallis。配对用精确符号检验，排除零差，报告正差概率及精确区间。秩检验与胜出概率区间的假设不完全相同。检查 warnings.json 和 contrasts.md。校正范围为单指标全部两两比较，若任务规定跨指标校正需合并原始 p 值另算。聚类、权重或多次随访须另建模型。
 
 ## 3. 补齐实际分析
 
