@@ -40,7 +40,28 @@ def run(plan,d):
                  for r in csv.DictReader(f)))
         groups=conn.execute(sql).fetchall()
     table(d/'recount.csv',['group','n','mean','min','max'],groups)
-    if 'analysis' in cfg:
+    import math
+    import csv as csvmod
+    # Independently reconcile every original record with the two destinations.
+    with (d/'events.csv').open(encoding='utf8',newline='') as stream:
+        excluded=[int(r['record']) for r in csvmod.DictReader(stream) if r['rule']=='exclude']
+    with (d/'clean.csv').open(encoding='utf8',newline='') as stream:
+        kept=[int(r['__record']) for r in csvmod.DictReader(stream)]
+    partition=sorted(kept+excluded)==list(range(1,a['raw_n']+1))
+    discrepancies=[]
+    for arm,n,mean,low,high in groups:
+        expected=a['groups'][arm]
+        if n!=expected['n'] or not math.isclose(mean,expected['mean'],rel_tol=1e-9,abs_tol=1e-12):
+            discrepancies.append(arm)
+    mirror=a.get('mirror',{}).get('unmatched',0)
+    reconciled=partition and not discrepancies and not mirror and len(groups)==len(a['groups'])
+    dump(d/'reconciliation.json',dict(input_rows=a['raw_n'],included=len(kept),excluded=len(excluded),
+        partition_complete=partition,sql_disagreements=discrepancies,mirror_unmatched=mirror,
+        status='consistent' if reconciled else 'review_required'))
+    steps['reconcile']=0 if reconciled else 2
+    if not reconciled:
+        flags.append('Stop release: resolve record coverage, SQL or raw mirror disagreement. See reconciliation.json.')
+    if 'analysis' in cfg and reconciled and not audit.returncode:
         result=execute('infer.py',[d])
         (d/'infer.log').write_bytes(result.stdout+result.stderr)
         steps['infer']=result.returncode
