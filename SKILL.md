@@ -3,6 +3,17 @@ name: research-table-audit
 description: 用于科研表格、数据字典与 SQLite 的多步骤分析。需要清洗、分组统计、绘图、数据库查询、原始记录追踪或交付可复算报告时调用。
 ---
 
+### 先执行与题意匹配的分支
+
+先读取 /input/case.json、task.md、原文件和 SQLite 结构。列出每一个 output_contract 键及其依据。在 /app/work 写计划，最终交付 /app/output/result.json 及完整附件。脚本输出是计算证据，需要按原合同回填。对每个指标单独配置，真正重复的记录需有身份依据，连续变量不要任意分箱。逐列核对原名、别名、单位和含义，保留输入版本，按相同投影核验 SQL 行数、空值和重复次数。数据库不一致先核查来源、类型与精度。
+
+- 分组差异沿用 analysis；相关或调整分析用 model，选定连续结局 value 和定量 predictors。以下仅为独立样本的语法示例，将字段、单位、假设换成实际定义。没有分组时可省略 group 与 analysis。类别编码、分层抽样、配对、聚类、非线性和重复测量不可直接套用独立线性模型。
+- {"case_id":"demo","csv":"source.csv","value":"y","unit":"mm","numeric":["x","z"],"model":{"predictors":["x","z"],"id":"sample","independent":true,"basis":"每行一个独立试样，按预设协变量 z 调整，检查线性趋势"},"plots":true}
+- 命令如下。S=/skills/weekly-skill。推荐 Python 3.12、NumPy、SciPy、Matplotlib，缺依赖时先交可验证的描述和原始图表。运行 python "$S/test_model.py" 可自检。
+- python "$S/pipeline.py" plan.json evidence。计划中设 plots 为 true 可将模型与检验图编入 report.md，检测到源冲突时保留 partial 及差异清单。
+- diagnostics.csv 保留记录号、拟合、残差、杠杆和 Cook 距离。逐项解释 model.json 的原始、清洗和完整案例分母。unadjusted_associations 是同一完整队列上的边际相关，Pearson 区间用 Fisher 变换，Spearman 的 p 为渐近近似。指定单对相关时只纳入这两个字段。coefficients 是有截距 OLS，分别报告经典及 HC3 标准误与逐项区间。事先确定主口径，HC3 用近似 t，不可挑较小的 p。Pearson 和 HC3 斜率分别在本模型内作 Holm 校正。检查标准化条件数、残差、影响点与删除范围。最大 Cook 距离记录已另行删一重拟合。不要自动删除标记点。
+- plots.json 绑定图与实际源表。observations 图只画纳入检验的观测，配对按单位连线。model_check 显示首个预测变量的边际散点与模型残差，不能把边际趋势写成调整后趋势。需要其他图时按题意补画，核对坐标、单位、标签字形和图注。其他模型须单独实现和复核。
+
 ## 以问题清单驱动各步骤
 
 先读完整案例、原始附件、表结构及字段字典，按每个子问题列输入表、连接粒度、目标分母、输出文件和验收公式。先交可核对的原始行数和缺失概况，再逐步更新。若有多表，先检查连接键的空值、唯一性和一对多方向，分别导出左右未匹配键数及重复倍数。按任务定义聚合到共同粒度后再连接，检查连接前后总量，避免重复求和。日期先定时区和区间端点，遇到时间预测按时间切分，特征不能读取未来记录。用单独可重跑的脚本实现非标准任务，保留原始 ID，不要强套示例列名或图型。

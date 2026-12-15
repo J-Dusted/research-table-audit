@@ -67,6 +67,12 @@ def run(plan,d):
         steps['infer']=result.returncode
         if result.returncode:
             flags.append('Inference failed: see infer.log. Do not cite partial tests.')
+    for key,enabled in [('model','model' in cfg),('plots',cfg.get('plots',False))]:
+        if enabled and not any(steps.values()):
+            result=execute(key+'.py',[d])
+            (d/(key+'.log')).write_bytes(result.stdout+result.stderr)
+            steps[key]=result.returncode
+            if result.returncode:flags.append('Inspect '+key+'.log before reporting results.')
     lines=[(d/'summary.md').read_text(encoding='utf8'),'## Data checks',
            'Recount from clean.csv via local in-memory SQLite (recount.sql). This checks the cleaned cohort only.',
            f"Input SHA-256 {a['sha256']}",f"Event counts (reasons can overlap) {a['events']}"]
@@ -81,6 +87,12 @@ def run(plan,d):
             flags.append('Plot and initial descriptions precede matching. Use comparison.json used for matched inference.')
         if read(d/'warnings.json'):
             flags.append('Review numerical warnings in warnings.json.')
+    if steps.get('model')==0:
+        lines.append((d/'model.md').read_text(encoding='utf8'))
+    if steps.get('plots')==0:
+        for fig,rec in read(d/'plots.json')['files'].items():
+            if fig.endswith('.png'):
+                lines.append(f"![{fig}]({fig})\n\nSource [{rec['data']}]({rec['data']}) · n={rec['n']}")
     lines.extend(['## Review',*flags,*a['review']])
     (d/'report.md').write_text('\n\n'.join(lines),encoding='utf8')
     state=dict(case_id=a['case_id'],status='partial' if any(steps.values()) else 'pending_review',
